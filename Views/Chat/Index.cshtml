@@ -1,0 +1,74 @@
+﻿@{
+    ViewData["Title"] = "雙向翻譯 (文字版 MVP)";
+}
+<h2>@ViewData["Title"]</h2>
+
+<style>
+    .row { margin-bottom: .5rem; }
+    #chat { border: 1px solid #ddd; padding: .75rem; min-height: 180px; }
+    .bubble { margin: .35rem 0; }
+    .me { font-weight: 600; }
+    .them { color: #0a58ca; }
+</style>
+
+<div class="row">
+    <input id="partnerText" type="text" placeholder="對方的外語訊息..." style="width:60%" />
+    <select id="partnerLang">
+        <option>English</option>
+        <option>Japanese</option>
+        <option>Korean</option>
+        <option>Spanish</option>
+        <option>Thai</option>
+        <option>Vietnamese</option>
+    </select>
+    <button onclick="fromPartner()">→ 翻成繁中</button>
+</div>
+
+<div class="row">
+    <input id="myText" type="text" placeholder="你要回覆的繁體中文..." style="width:60%" />
+    <select id="targetLang">
+        <option>English</option>
+        <option>Japanese</option>
+        <option>Korean</option>
+        <option>Spanish</option>
+        <option>Thai</option>
+        <option>Vietnamese</option>
+    </select>
+    <button onclick="fromMe()">→ 翻成對方語言</button>
+</div>
+
+<div id="chat"></div>
+
+<script>
+    async function fromPartner() {
+        const text = document.getElementById('partnerText').value;
+        const sourceLang = document.getElementById('partnerLang').value;
+
+        const res = await fetch('/Chat/TranslateFromPartner', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: `text=${encodeURIComponent(text)}&sourceLang=${encodeURIComponent(sourceLang)}`
+        });
+        const data = await res.json();
+
+        const box = document.getElementById('chat');
+        box.innerHTML += `<div class="bubble them">對方（${sourceLang}）：${data.original}</div>`;
+        box.innerHTML += `<div class="bubble">→ 繁中：${data.chinese}</div>`;
+    }
+
+    async function fromMe() {
+        const text = document.getElementById('myText').value;
+        const targetLang = document.getElementById('targetLang').value;
+
+        const res = await fetch('/Chat/TranslateFromMe', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body: `text=${encodeURIComponent(text)}&targetLang=${encodeURIComponent(targetLang)}`
+        });
+        const data = await res.json();
+
+        const box = document.getElementById('chat');
+        box.innerHTML += `<div class="bubble me">我（繁中）：${data.chinese}</div>`;
+        box.innerHTML += `<div class="bubble">→ 對方（${targetLang}）：${data.partner}</div>`;
+    }
+</script>
