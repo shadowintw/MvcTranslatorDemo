@@ -1,16 +1,33 @@
 ﻿@{
-    ViewData["Title"] = "雙向翻譯 (文字版 MVP)";
+    ViewData["Title"] = "雙向翻譯 (文字 + 語音上傳)";
 }
 <h2>@ViewData["Title"]</h2>
 
 <style>
-    .row { margin-bottom: .5rem; }
-    #chat { border: 1px solid #ddd; padding: .75rem; min-height: 180px; }
-    .bubble { margin: .35rem 0; }
-    .me { font-weight: 600; }
-    .them { color: #0a58ca; }
+    .row {
+        margin-bottom: .5rem;
+    }
+
+    #chat {
+        border: 1px solid #ddd;
+        padding: .75rem;
+        min-height: 180px;
+    }
+
+    .bubble {
+        margin: .35rem 0;
+    }
+
+    .me {
+        font-weight: 600;
+    }
+
+    .them {
+        color: #0a58ca;
+    }
 </style>
 
+<!-- 對方：純文字輸入（外語） -->
 <div class="row">
     <input id="partnerText" type="text" placeholder="對方的外語訊息..." style="width:60%" />
     <select id="partnerLang">
@@ -24,6 +41,7 @@
     <button onclick="fromPartner()">→ 翻成繁中</button>
 </div>
 
+<!-- 你：純文字輸入（繁中） -->
 <div class="row">
     <input id="myText" type="text" placeholder="你要回覆的繁體中文..." style="width:60%" />
     <select id="targetLang">
@@ -35,6 +53,102 @@
         <option>Vietnamese</option>
     </select>
     <button onclick="fromMe()">→ 翻成對方語言</button>
+</div>
+
+<!-- 麥克風錄音（push-to-talk） -->
+<div class="row">
+    <button id="micBtn" onclick="micToggle()">🎤 開始錄音</button>
+    <span id="micStatus" style="margin-left:.5rem;color:#888"></span>
+</div>
+
+<script>
+    let micStream, mediaRecorder, micChunks = [], micMime = '';
+
+    async function micToggle() {
+      const btn = document.getElementById('micBtn');
+      const status = document.getElementById('micStatus');
+
+      // 正在錄 → 停止並上傳
+      if (mediaRecorder && mediaRecorder.state === 'recording') {
+        mediaRecorder.stop();
+        btn.disabled = true;
+        btn.textContent = '🎤 處理中…';
+        status.textContent = '正在轉文字與翻譯…';
+        return;
+      }
+
+      // 開始錄
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          alert('此瀏覽器不支援麥克風存取。請改用 Chrome/Edge，或在 https/localhost 下執行。');
+          return;
+        }
+
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+
+        // 選可用的音訊格式
+        const candidates = ['audio/webm;codecs=opus','audio/webm','audio/mp4','audio/ogg'];
+        micMime = '';
+        for (const t of candidates) {
+          if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) {
+            micMime = t; break;
+          }
+        }
+
+        mediaRecorder = micStream ? new MediaRecorder(micStream, micMime ? { mimeType: micMime } : undefined)
+                                  : new MediaRecorder(micStream);
+
+        micChunks = [];
+        mediaRecorder.ondataavailable = e => { if (e.data && e.data.size > 0) micChunks.push(e.data); };
+
+        mediaRecorder.onstop = async () => {
+          try {
+            const blob = new Blob(micChunks, { type: micMime || 'audio/webm' });
+            // 依 MIME 推測副檔名
+            const fname = micMime.includes('mp4') ? 'mic.m4a' :
+                          micMime.includes('ogg') ? 'mic.ogg' : 'mic.webm';
+            const file = new File([blob], fname, { type: blob.type });
+
+            const form = new FormData();
+            form.append('audio', file);
+
+            const res = await fetch('/Chat/TranscribeFromPartner', { method: 'POST', body: form });
+            const data = await res.json();
+
+            const box = document.getElementById('chat');
+            box.innerHTML += `<div class="bubble them">對方（麥克風→文字）：${escapeHtml(data.original)}</div>`;
+            box.innerHTML += `<div class="bubble">→ 繁中：${escapeHtml(data.chinese)}</div>`;
+          } catch (err) {
+            alert('上傳或轉文字失敗：' + (err?.message || err));
+          } finally {
+            // 清理
+            micChunks = [];
+            if (micStream) micStream.getTracks().forEach(t => t.stop());
+            mediaRecorder = null;
+            btn.disabled = false;
+            btn.textContent = '🎤 開始錄音';
+            status.textContent = '';
+          }
+        };
+
+        mediaRecorder.start(); // 一次性錄音（停止時送出整段）
+        document.getElementById('micBtn').textContent = '⏹ 停止並送出';
+        status.textContent = '錄音中…（說完按停止）';
+      } catch (err) {
+        alert('無法啟用麥克風：' + (err?.message || err));
+      }
+    }
+
+    // 既有的 escapeHtml 若未加入，請保留這段
+    function escapeHtml(s) {
+      return (s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+</script>
+
+<!-- 新增：對方語音上傳 -->
+<div class="row">
+    <input id="partnerAudio" type="file" accept="audio/*" />
+    <button onclick="uploadPartnerAudio()">上傳語音 → 轉文字並翻成繁中</button>
 </div>
 
 <div id="chat"></div>
@@ -52,8 +166,8 @@
         const data = await res.json();
 
         const box = document.getElementById('chat');
-        box.innerHTML += `<div class="bubble them">對方（${sourceLang}）：${data.original}</div>`;
-        box.innerHTML += `<div class="bubble">→ 繁中：${data.chinese}</div>`;
+        box.innerHTML += `<div class="bubble them">對方（${sourceLang}）：${escapeHtml(data.original)}</div>`;
+        box.innerHTML += `<div class="bubble">→ 繁中：${escapeHtml(data.chinese)}</div>`;
     }
 
     async function fromMe() {
@@ -68,7 +182,37 @@
         const data = await res.json();
 
         const box = document.getElementById('chat');
-        box.innerHTML += `<div class="bubble me">我（繁中）：${data.chinese}</div>`;
-        box.innerHTML += `<div class="bubble">→ 對方（${targetLang}）：${data.partner}</div>`;
+        box.innerHTML += `<div class="bubble me">我（繁中）：${escapeHtml(data.chinese)}</div>`;
+        box.innerHTML += `<div class="bubble">→ 對方（${targetLang}）：${escapeHtml(data.partner)}</div>`;
+    }
+
+    async function uploadPartnerAudio() {
+        const fileInput = document.getElementById('partnerAudio');
+        if (!fileInput.files.length) {
+            alert('請選擇音檔');
+            return;
+        }
+        const form = new FormData();
+        form.append('audio', fileInput.files[0]);
+
+        const res = await fetch('/Chat/TranscribeFromPartner', {
+            method: 'POST',
+            body: form
+        });
+        const data = await res.json();
+        const box = document.getElementById('chat');
+        const lang = data.lang ? `（偵測：${data.lang}${data.langCode ? " / " + data.langCode : ""}）` : "";
+        box.innerHTML += `<div class="bubble them">對方（麥克風→文字）${lang}：${escapeHtml(data.original)}</div>`;
+        box.innerHTML += `<div class="bubble">→ 繁中：${escapeHtml(data.chinese)}</div>`;
+
+
+        fileInput.value = '';
+    }
+
+    // 簡單的 XSS 避免
+    function escapeHtml(s) {
+        return (s ?? '').replace(/[&<>"']/g, c => ({
+            '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+        }[c]));
     }
 </script>

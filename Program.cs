@@ -2,15 +2,16 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using MvcTranslatorDemo.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 讀取 User Secrets（開發模式）
+// 讀 User Secrets
 builder.Configuration.AddUserSecrets<Program>(optional: true);
 
-// MVC & Typed HttpClient
+// 服務註冊
 builder.Services.AddControllersWithViews();
-builder.Services.AddHttpClient<MvcTranslatorDemo.Services.AoaiService>();
+builder.Services.AddHttpClient<AoaiService>(c => c.Timeout = TimeSpan.FromSeconds(100));
 
 var app = builder.Build();
 
